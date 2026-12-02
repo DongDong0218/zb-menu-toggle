@@ -17,48 +17,46 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang lld llvm unzip curl file > /dev/null
           clang --version | head -2
-          ld64.lld --version | head -1
+          which ld64.lld && ld64.lld --version | head -1
 
       - name: Download iOS SDK
         run: |
           curl -L --retry 3 -o /tmp/sdks.zip https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q /tmp/sdks.zip -d /tmp
-          ls /tmp/sdks-master | head -20
           SDK=$(ls -d /tmp/sdks-master/iPhoneOS*.sdk | sort -V | tail -1)
           echo "SDK=$SDK" >> $GITHUB_ENV
-          ls "$SDK/System/Library/Frameworks" | head -5
+          echo "using $SDK"
 
-      - name: Build dylib
+      - name: Compile object (.xm -> .o, force ObjC language)
+        run: |
+          set -x
+          clang -x objective-c \
+                -target arm64-apple-ios14.0 \
+                -isysroot "$SDK" \
+                -F"$SDK/System/Library/Frameworks" \
+                -fobjc-arc -fno-stack-protector -O2 \
+                -c Tweak.xm -o Tweak.o
+          file Tweak.o
+
+      - name: Link dylib (ld64.lld)
         run: |
           set -x
           clang -target arm64-apple-ios14.0 \
                 -isysroot "$SDK" \
-                -F"$SDK/System/Library/Frameworks" \
-                -dynamiclib -fobjc-arc -fno-stack-protector \
                 -fuse-ld=lld \
+                -dynamiclib \
                 -Wl,-undefined,dynamic_lookup \
-                -framework UIKit -framework Foundation \
-                Tweak.xm -o libzbmenu.dylib
-          ls -l libzbmenu.dylib || true
-
-      - name: Fallback (relaxed flags)
-        if: failure()
-        run: |
-          set -x
-          clang -target arm64-apple-ios14.0 \
-                -isysroot "$SDK" \
+                -Wl,-platform_version,ios,14.0,16.5 \
                 -F"$SDK/System/Library/Frameworks" \
-                -dynamiclib -fobjc-arc -fno-stack-protector \
-                -Wl,-undefined,dynamic_lookup \
-                -L"$SDK/usr/lib" -lobjc \
                 -framework UIKit -framework Foundation \
-                Tweak.xm -o libzbmenu.dylib
-          ls -l libzbmenu.dylib || true
-
-      - name: Verify
-        run: |
-          file libzbmenu.dylib || true
+                Tweak.o -o libzbmenu.dylib
+          file libzbmenu.dylib
           ls -l libzbmenu.dylib
+
+      - name: Verify Mach-O
+        run: |
+          file libzbmenu.dylib
+          xxd -l 32 libzbmenu.dylib
 
       - uses: actions/upload-artifact@v4
         with:
@@ -66,7 +64,7 @@ jobs:
           path: libzbmenu.dylib
           if-no-files-found: error
 
-  # 稳路径：theos 官方构建
+  # 稳路径：theos 官方构建（macOS runner 排队可能较久）
   build-macos:
     runs-on: macos-13
     steps:
