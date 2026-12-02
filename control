@@ -1,0 +1,9 @@
+Package: com.zbmenu.toggle
+Name: zbmenu
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Panel show/hide toggle for zb-live (TrollStore friendly, no substrate)
+Maintainer: local
+Author: local
+Section: Tweaks
+Depends: firmware (>= 14.0)

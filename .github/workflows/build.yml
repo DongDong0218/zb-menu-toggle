@@ -1,0 +1,49 @@
+﻿name: build-zbmenu
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-13
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid || true
+
+      - name: Setup Theos
+        run: |
+          set -e
+          git clone --recursive --depth=1 https://github.com/theos/theos.git "$HOME/theos"
+          mkdir -p "$HOME/theos/sdks"
+          curl -fsSL -o /tmp/sdks.zip https://github.com/theos/sdks/archive/refs/heads/master.zip
+          unzip -q /tmp/sdks.zip -d /tmp/sdks
+          ls /tmp/sdks
+          cp -R /tmp/sdks/sdks-master/iPhoneOS*.sdk "$HOME/theos/sdks/" || cp -R /tmp/sdks/*/iPhoneOS*.sdk "$HOME/theos/sdks/" || true
+          ls "$HOME/theos/sdks" | head
+
+      - name: Build
+        run: |
+          set -e
+          export THEOS="$HOME/theos"
+          export PATH="$THEOS/bin:$PATH"
+          make clean all
+          echo "--- artifacts ---"
+          find . -name "*.dylib" -maxdepth 6 -print
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          find .theos/obj -name "*.dylib" -exec cp {} out/ \;
+          ls -l out
+
+      - name: Upload dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: zbmenu-dylib
+          path: out/*.dylib
+          if-no-files-found: error
